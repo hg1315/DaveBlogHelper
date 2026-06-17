@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+env/
+.env
+.env.*
+!.env.example
+
+# IDE / Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code (로컬 전용 설정/스킬)
+.claude/settings.local.json
+.claude/skills/
+.agents/
+
+# 사용자 콘텐츠 (private)
+references/
+outputs/
+
+# 빌드/캐시
+*.cache
+dist/
+build/
+*.egg-info/
