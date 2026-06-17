@@ -23,3 +23,22 @@
 ## 발행 방식
 
 수동 복붙. 결과 본문에 `[PHOTO:N]` 마커가 들어있고, 사용자는 네이버 에디터에서 그 자리에 해당 번호 사진을 끌어다 놓는다.
+
+## Reference 수집
+
+이미 발행된 Dave 블로그 글을 톤 모사용 reference로 가져오는 스크립트:
+
+```bash
+pip install -r requirements.txt
+
+python scripts/ingest_naver.py \
+    https://blog.naver.com/idave0609/<logNo> \
+    --category 맛집 --slug <장소-slug> \
+    --place "<상호명>" --location "<지역>" \
+    --date YYYY-MM-DD \
+    --keywords "키워드1, 키워드2, ..."
+```
+
+→ `references/{category}/{slug}.md` 자동 생성.
+
+방법론 상세: [docs/DESIGN.md §6.3](docs/DESIGN.md)

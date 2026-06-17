@@ -26,9 +26,11 @@ Thumbs.db
 .claude/skills/
 .agents/
 
-# 사용자 콘텐츠 (private)
-references/
+# 생성된 글 (발행 전 초고는 비공개)
 output/
+
+# 사진 원본 / 입력 자료
+inputs/
 
 # 빌드/캐시
 *.cache

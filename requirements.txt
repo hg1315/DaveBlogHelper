@@ -1,0 +1,6 @@
+# Reference ingest (scripts/ingest_naver.py)
+requests>=2.31
+beautifulsoup4>=4.12
+lxml>=5.0
+
+# 추가 의존성은 웹앱 구현 시 (FastAPI, anthropic 등) 별도 추가 예정
