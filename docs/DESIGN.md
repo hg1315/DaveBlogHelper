@@ -220,7 +220,9 @@ DaveBlogHelper/
 │   ├── 맛집/
 │   ├── 여행/
 │   └── 제품/
-├── outputs/                # 생성 결과 캐시 (gitignore)
+├── output/                 # 생성 결과 (gitignore)
+│                           # 파일명 규칙: [YYYY-MM-DD]_[장소|제품].md
+│                           # 예: 2026-06-17_르규옹.md
 ├── tests/
 ├── .gitignore
 ├── .env.example
@@ -238,7 +240,7 @@ DaveBlogHelper/
 | Q9  | Reference 선택 로직   | 카테고리별 고정 3편 (`references/{category}/*.md`)                    |
 | Q10 | 모델                  | Sonnet 4.6 (Vision 품질 + 비용 균형). Opus 4.7도 검토 가치.           |
 | Q11 | 이미지 전처리/제한    | 긴 변 1568px 리사이즈, 최대 10장, EXIF에서 촬영일 정도만 추출         |
-| Q12 | 생성 결과 저장        | `outputs/` 에 호출별 JSON 저장 (재참조/디버깅용)                      |
+| Q12 | 생성 결과 저장        | **locked** — `output/[YYYY-MM-DD]_[장소\|제품].md` 형식, 내용 구조 TBD |
 | Q13 | 기술 스택 디테일      | Python 3.12+, FastAPI, 최소 HTML(Jinja) + Vanilla JS, Tailwind 한 줄  |
 | Q14 | API 키 관리           | `.env` (ANTHROPIC_API_KEY), python-dotenv                             |
 | Q15 | 에러 처리             | Claude API 실패 시 사용자에게 명확한 에러, retry 1회                  |

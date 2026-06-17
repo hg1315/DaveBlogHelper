@@ -28,7 +28,7 @@ Thumbs.db
 
 # 사용자 콘텐츠 (private)
 references/
-outputs/
+output/
 
 # 빌드/캐시
 *.cache
