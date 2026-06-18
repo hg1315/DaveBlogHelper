@@ -33,7 +33,14 @@ PROMPTS_ROOT = Path(__file__).resolve().parents[2] / "prompts"
 SYSTEM_PROMPT_PATH = PROMPTS_ROOT / "system.md"
 
 DEFAULT_MODEL = os.environ.get("DAVE_MODEL", "claude-sonnet-4-6")
-MAX_TOKENS = 16000
+# 풀패키지(본문 + 제목 6 + 해시태그 20 + 총평 10) + adaptive thinking 은 출력이
+# 길어 16K 로는 잘릴 수 있다. 스트리밍으로 호출해 넉넉히 잡는다 (Sonnet 4.6 최대 64K).
+MAX_TOKENS = 32000
+
+# OAuth(Claude 구독) 인증으로 /v1/messages 를 호출할 때 필요한 베타 헤더.
+# SDK 는 이 헤더를 토큰 갱신(/v1/oauth/token) 호출에만 쓰고 일반 요청엔 자동으로
+# 붙이지 않으므로, 클라이언트 default_headers 로 직접 넣어야 OAuth 호출이 동작한다.
+OAUTH_BETA_HEADER = "oauth-2025-04-20"
 
 # output_config.format 으로 강제할 JSON 스키마
 # (numerical constraints 는 structured outputs 에서 지원 안 함 - len 검증은 코드에서)
@@ -99,6 +106,37 @@ class GenerationResult:
 
 def _load_system_prompt() -> str:
     return SYSTEM_PROMPT_PATH.read_text(encoding="utf-8")
+
+
+def _build_client() -> anthropic.Anthropic:
+    """인증 클라이언트 생성 (DESIGN Q14 — API 키 대신 Claude 구독 OAuth 우선).
+
+    - ANTHROPIC_API_KEY 가 설정돼 있으면 그걸로 인증 (베타 헤더 없이).
+    - 없으면 OAuth 로 인증: `ant auth login` 으로 만든 디스크 프로필(또는
+      ANTHROPIC_AUTH_TOKEN)을 SDK 가 자동 인식하고 만료 시 토큰을 자동 갱신한다.
+      /v1/messages 는 oauth 베타 헤더가 필요한데 SDK 가 일반 요청에 자동으로 붙이지
+      않으므로 여기서 default_headers 로 직접 추가한다.
+    """
+    if os.environ.get("ANTHROPIC_API_KEY"):
+        return anthropic.Anthropic(max_retries=1)
+    return anthropic.Anthropic(
+        max_retries=1,
+        default_headers={"anthropic-beta": OAUTH_BETA_HEADER},
+    )
+
+
+def _ensure_authenticated(client: anthropic.Anthropic) -> None:
+    """자격증명이 전혀 없으면 SDK 가 요청 시점에 TypeError 를 던지므로 미리 친절히 막는다."""
+    if (
+        client.api_key is None
+        and client.auth_token is None
+        and getattr(client, "credentials", None) is None
+    ):
+        raise GeneratorError(
+            "Claude 인증이 설정되지 않았습니다.\n"
+            "  · Claude 구독으로 쓰려면 터미널에서 `ant auth login` 으로 1회 로그인하세요.\n"
+            "  · API 키를 쓰려면 .env 에 ANTHROPIC_API_KEY 를 설정하세요."
+        )
 
 
 def _build_user_content(
@@ -172,7 +210,8 @@ def generate(req: GenerationRequest, refs: list[Reference]) -> GenerationResult:
     if not req.memo.strip() and not req.place_name.strip():
         raise GeneratorError("메모 또는 상호명 중 최소 하나는 입력해야 합니다.")
 
-    client = anthropic.Anthropic(max_retries=1)
+    client = _build_client()
+    _ensure_authenticated(client)
 
     system_blocks = [{
         "type": "text",
@@ -189,21 +228,44 @@ def generate(req: GenerationRequest, refs: list[Reference]) -> GenerationResult:
         place_name=req.place_name,
     )
 
+    # 긴 출력 + adaptive thinking 이라 스트리밍으로 호출 (비스트리밍은 큰 max_tokens
+    # 에서 SDK HTTP 타임아웃 위험). get_final_message() 로 전체 응답을 받는다.
     try:
-        response = client.messages.create(
+        with client.messages.stream(
             model=DEFAULT_MODEL,
             max_tokens=MAX_TOKENS,
             thinking={"type": "adaptive"},
             system=system_blocks,
             messages=[{"role": "user", "content": user_content}],
             output_config={"format": OUTPUT_FORMAT},
-        )
+        ) as stream:
+            response = stream.get_final_message()
+    except anthropic.AuthenticationError as e:
+        raise GeneratorError(
+            "Claude 인증 실패 (토큰 만료/무효). `ant auth login` 으로 다시 로그인하거나 "
+            f"ANTHROPIC_API_KEY 를 확인하세요. (원인: {e.message})"
+        ) from e
     except anthropic.APIStatusError as e:
+        if e.status_code in (401, 403):
+            raise GeneratorError(
+                "Claude 인증/권한 오류. `ant auth login` 로그인 상태 또는 API 키 권한을 "
+                f"확인하세요. ({e.status_code}: {e.message})"
+            ) from e
         raise GeneratorError(
             f"Claude API 오류 ({e.status_code}): {e.message}"
         ) from e
     except anthropic.APIConnectionError as e:
         raise GeneratorError(f"Claude API 연결 실패: {e}") from e
+
+    # json.loads 전에 비정상 종료를 명확한 에러로 변환 (잘린 JSON 파싱 실패 방지).
+    if response.stop_reason == "refusal":
+        raise GeneratorError(
+            "Claude가 생성을 거부했습니다 (안전상 이유). 메모나 사진을 조정해 다시 시도하세요."
+        )
+    if response.stop_reason == "max_tokens":
+        raise GeneratorError(
+            "출력이 너무 길어 잘렸습니다 (max_tokens 도달). 사진 수를 줄이거나 다시 시도하세요."
+        )
 
     # adaptive thinking 에선 thinking 블록 → text 블록 순. text 블록만 골라낸다.
     text_block = next((b for b in response.content if b.type == "text"), None)

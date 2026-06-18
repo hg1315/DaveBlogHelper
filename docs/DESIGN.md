@@ -66,8 +66,8 @@
 | Q10 | 모델 = `claude-sonnet-4-6` (Vision 품질 + 비용 균형)                            |
 | Q11 | 이미지 = 긴 변 1568px, 최대 10장, JPEG/PNG/WebP/HEIC (HEIC→JPEG 변환), EXIF orientation 정규화 |
 | Q12 | 출력 저장 = `output/[YYYY-MM-DD]_[장소\|제품].md`                                |
-| Q13 | 스택 = Python 3.12+, FastAPI, Jinja2, Vanilla JS, Tailwind CDN                  |
-| Q14 | API 키 = `.env` (ANTHROPIC_API_KEY), python-dotenv                              |
+| Q13 | 스택 = Python 3.10+, FastAPI, Jinja2, Vanilla JS, Tailwind CDN (3.10.12 검증)   |
+| Q14 | 인증 = **Claude 구독 OAuth** (`ant auth login`), API 키 미사용. SDK 가 디스크 프로필 자동 인식 + 토큰 자동 갱신, `/v1/messages` 에 `anthropic-beta: oauth-2025-04-20` 부착. `ANTHROPIC_API_KEY` 설정 시 그걸로 폴백. python-dotenv |
 | Q15 | 에러 = 명확한 사용자 메시지 + SDK `max_retries=1`                                |
 | Q16 | 동시 호출 = MVP 1개 (큐 없음)                                                    |
 | Q17 | 캐싱 = 시스템 + reference 묶음에 `cache_control={"type":"ephemeral"}`            |
