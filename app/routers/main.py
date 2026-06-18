@@ -15,6 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse
 from fastapi.templating import Jinja2Templates
+from markupsafe import escape
 
 from ..services.generator import (
     GenerationRequest,
@@ -99,6 +100,7 @@ async def generate_handler(
             "saved_path": str(saved_path),
             "saved_relative": _try_relative(saved_path),
             "hashtag_line": " ".join(result.hashtags),
+            "rendered_body": _render_body_html(result.body),
         },
     )
 
@@ -183,3 +185,19 @@ def _try_relative(path: Path) -> str:
         return str(path.relative_to(project_root))
     except ValueError:
         return str(path)
+
+
+_PHOTO_MARKER_RE = re.compile(r"\[PHOTO:\d+\]")
+
+
+def _render_body_html(body: str) -> str:
+    """본문을 HTML 이스케이프한 뒤 [PHOTO:N] 마커만 하이라이트 <span> 으로 감싼다.
+
+    먼저 이스케이프하므로 LLM 출력의 < > & " 는 안전하게 엔티티화되고, 마커 텍스트
+    ([ ] : 숫자)는 그대로 남아 정규식으로 감쌀 수 있다. 결과는 템플릿에서 |safe 로 렌더하며,
+    클립보드 복사는 별도의 data-raw(원문)를 쓰므로 하이라이트는 화면 표시에만 영향.
+    """
+    escaped = str(escape(body))
+    return _PHOTO_MARKER_RE.sub(
+        lambda m: f'<span class="marker">{m.group(0)}</span>', escaped
+    )
