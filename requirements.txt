@@ -4,9 +4,9 @@ uvicorn[standard]>=0.32
 jinja2>=3.1
 python-multipart>=0.0.12
 
-# Claude API + 환경변수
-# anthropic 0.71+ : output_config.format, adaptive thinking, cache_control 전부 지원
-anthropic>=0.71
+# 환경변수 (.env)
+# 생성 백엔드는 Claude Code 헤드리스(`claude -p`)라 anthropic SDK 는 쓰지 않는다
+# (구독 사용 = API 키/과금 없음). Claude Code 는 별도 설치된 CLI(`claude`)다.
 python-dotenv>=1.0
 
 # 이미지 전처리 (HEIC 변환 + 리사이즈 + EXIF orientation)

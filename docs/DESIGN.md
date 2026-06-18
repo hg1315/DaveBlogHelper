@@ -63,14 +63,14 @@
 | Q7 | 출력 포맷 = Plain text + `[PHOTO:N]` 마커, **photo-first** 패턴                 |
 | Q8 | 사진 위치 = 후기 본문 안에서만, 연속 사진 그룹핑 허용, 모든 사진 100% 사용 강제 |
 | Q9 | Reference = 카테고리 폴더 자동 로드, frontmatter `date` 최신순 상위 3편          |
-| Q10 | 모델 = `claude-sonnet-4-6` (Vision 품질 + 비용 균형)                            |
+| Q10 | 백엔드/모델 = **`claude -p` 헤드리스** (Claude 구독 사용). 모델은 Claude Code 기본값, `DAVE_MODEL`→`--model` 로 지정 가능 (예: `sonnet`) |
 | Q11 | 이미지 = 긴 변 1568px, 최대 10장, JPEG/PNG/WebP/HEIC (HEIC→JPEG 변환), EXIF orientation 정규화 |
 | Q12 | 출력 저장 = `output/[YYYY-MM-DD]_[장소\|제품].md`                                |
 | Q13 | 스택 = Python 3.10+, FastAPI, Jinja2, Vanilla JS, Tailwind CDN (3.10.12 검증)   |
-| Q14 | 인증 = **Claude 구독 OAuth** (`ant auth login`), API 키 미사용. SDK 가 디스크 프로필 자동 인식 + 토큰 자동 갱신, `/v1/messages` 에 `anthropic-beta: oauth-2025-04-20` 부착. `ANTHROPIC_API_KEY` 설정 시 그걸로 폴백. python-dotenv |
-| Q15 | 에러 = 명확한 사용자 메시지 + SDK `max_retries=1`                                |
+| Q14 | 인증 = **Claude 구독** (`claude` 로그인). 별도 API 키·per-token 과금 없음. ※ 커스텀 앱의 구독 직접 사용은 미지원이라 Claude Code 경유(`claude -p`)가 유일 지원 경로. anthropic SDK/API 키 OAuth 는 모두 API 과금이라 폐기 |
+| Q15 | 에러 = 명확한 사용자 메시지. `claude` exit≠0 / 타임아웃 / envelope·JSON 파싱 실패를 GeneratorError 로 변환 |
 | Q16 | 동시 호출 = MVP 1개 (큐 없음)                                                    |
-| Q17 | 캐싱 = 시스템 + reference 묶음에 `cache_control={"type":"ephemeral"}`            |
+| Q17 | 캐싱 = Claude Code 가 자체 처리 (프롬프트 prefix 캐시). 앱은 관여 안 함 |
 | Q18 | 재생성 = 풀패키지 통째로 (부분 재생성은 v1.1)                                    |
 
 ---

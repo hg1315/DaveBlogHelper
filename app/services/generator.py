@@ -1,30 +1,30 @@
 """
-Claude API 호출 + Dave 블로그 포스트 생성.
+Dave 블로그 포스트 생성 — Claude Code 헤드리스(`claude -p`) 백엔드.
 
 DESIGN.md 관련 결정:
-- Q3  Vision ON
+- Q3  Vision ON — 사진을 임시 JPEG 로 저장하고 Claude 가 Read 도구로 직접 본다
 - Q5/Q9 Reference 카테고리별 최신 3편 동봉
 - Q6  풀패키지 한 번에 (본문 + 제목 6 + 해시태그 20 + 총평 10)
-- Q10 model = claude-sonnet-4-6
-- Q15 max_retries = 1
-- Q17 prompt caching = 시스템 프롬프트 + reference 블록에 cache_control
+- Q14 인증 = Claude 구독 (`claude` 로그인). 별도 API 키/과금 없이 구독 사용량으로 호출.
 
-캐시 전략:
-- breakpoint 1: 시스템 프롬프트 끝 (모든 호출에서 공유)
-- breakpoint 2: reference 블록 끝 (같은 카테고리 호출에서 공유)
-- 그 뒤의 photos + memo는 호출마다 달라지는 tail
+왜 API 가 아니라 `claude -p` 인가:
+- anthropic SDK(API 키/OAuth)는 항상 per-token API 과금이다. Claude Pro/Max 구독을
+  쓰는 유일한 지원 경로가 Claude Code 자체(`claude -p`)라서 이 경로로 호출한다.
+- 트레이드오프: API 의 structured outputs(`output_config.format`) 같은 강제 스키마가
+  없으므로, 프롬프트로 JSON 을 요구하고 응답에서 JSON 을 추출·검증한다.
 """
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-import anthropic
 
 from .image import PreparedPhoto
 from .reference import Reference, build_reference_block
@@ -32,50 +32,12 @@ from .reference import Reference, build_reference_block
 PROMPTS_ROOT = Path(__file__).resolve().parents[2] / "prompts"
 SYSTEM_PROMPT_PATH = PROMPTS_ROOT / "system.md"
 
-DEFAULT_MODEL = os.environ.get("DAVE_MODEL", "claude-sonnet-4-6")
-# 풀패키지(본문 + 제목 6 + 해시태그 20 + 총평 10) + adaptive thinking 은 출력이
-# 길어 16K 로는 잘릴 수 있다. 스트리밍으로 호출해 넉넉히 잡는다 (Sonnet 4.6 최대 64K).
-MAX_TOKENS = 32000
-
-# OAuth(Claude 구독) 인증으로 /v1/messages 를 호출할 때 필요한 베타 헤더.
-# SDK 는 이 헤더를 토큰 갱신(/v1/oauth/token) 호출에만 쓰고 일반 요청엔 자동으로
-# 붙이지 않으므로, 클라이언트 default_headers 로 직접 넣어야 OAuth 호출이 동작한다.
-OAUTH_BETA_HEADER = "oauth-2025-04-20"
-
-# output_config.format 으로 강제할 JSON 스키마
-# (numerical constraints 는 structured outputs 에서 지원 안 함 - len 검증은 코드에서)
-OUTPUT_FORMAT: dict[str, Any] = {
-    "type": "json_schema",
-    "schema": {
-        "type": "object",
-        "properties": {
-            "body": {
-                "type": "string",
-                "description": (
-                    "본문 전체. 인트로 + (가게정보?) + 후기 + 정리 + 한 줄 총평 + "
-                    "마지막 줄에 해시태그 20개. 사진 마커 [PHOTO:N] 포함. 줄바꿈은 \\n."
-                ),
-            },
-            "titles": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "제목 후보 정확히 6개",
-            },
-            "hashtags": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "해시태그 정확히 20개. 각 항목은 # 으로 시작",
-            },
-            "oneliners": {
-                "type": "array",
-                "items": {"type": "string"},
-                "description": "한 줄 총평 후보 정확히 10개",
-            },
-        },
-        "required": ["body", "titles", "hashtags", "oneliners"],
-        "additionalProperties": False,
-    },
-}
+# `claude` 실행 파일. PATH 에서 찾되 DAVE_CLAUDE_BIN 으로 덮어쓸 수 있다.
+CLAUDE_BIN = os.environ.get("DAVE_CLAUDE_BIN") or shutil.which("claude") or "claude"
+# 빈 문자열이면 --model 을 넘기지 않고 Claude Code 의 기본 모델을 쓴다 (예: "sonnet").
+DEFAULT_MODEL = os.environ.get("DAVE_MODEL", "").strip()
+# 사진 읽기 + 풀패키지 생성은 시간이 걸릴 수 있어 넉넉히 (초).
+CLAUDE_TIMEOUT = int(os.environ.get("DAVE_CLAUDE_TIMEOUT", "600"))
 
 
 class GeneratorError(Exception):
@@ -97,7 +59,7 @@ class GenerationResult:
     hashtags: list[str]
     oneliners: list[str]
     references_used: list[str]
-    # usage (캐시 동작 확인 + 비용 추정용)
+    # usage (Claude Code envelope 의 usage. 구독이면 비용은 명목치).
     usage_input_tokens: int
     usage_output_tokens: int
     usage_cache_read_tokens: int
@@ -108,100 +70,138 @@ def _load_system_prompt() -> str:
     return SYSTEM_PROMPT_PATH.read_text(encoding="utf-8")
 
 
-def _build_client() -> anthropic.Anthropic:
-    """인증 클라이언트 생성 (DESIGN Q14 — API 키 대신 Claude 구독 OAuth 우선).
+def _write_temp_photos(photos: list[PreparedPhoto]) -> tuple[Path, list[Path]]:
+    """전처리된 사진(base64)을 임시 디렉터리에 `{index}.jpg` 로 풀어 쓰고 경로를 돌려준다.
 
-    - ANTHROPIC_API_KEY 가 설정돼 있으면 그걸로 인증 (베타 헤더 없이).
-    - 없으면 OAuth 로 인증: `ant auth login` 으로 만든 디스크 프로필(또는
-      ANTHROPIC_AUTH_TOKEN)을 SDK 가 자동 인식하고 만료 시 토큰을 자동 갱신한다.
-      /v1/messages 는 oauth 베타 헤더가 필요한데 SDK 가 일반 요청에 자동으로 붙이지
-      않으므로 여기서 default_headers 로 직접 추가한다.
+    Claude Code 의 Read 도구가 이 파일들을 열어 Vision 으로 본다.
     """
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        return anthropic.Anthropic(max_retries=1)
-    return anthropic.Anthropic(
-        max_retries=1,
-        default_headers={"anthropic-beta": OAUTH_BETA_HEADER},
-    )
+    tmpdir = Path(tempfile.mkdtemp(prefix="dave_photos_"))
+    paths: list[Path] = []
+    for ph in photos:
+        p = tmpdir / f"{ph.index}.jpg"
+        p.write_bytes(base64.b64decode(ph.base64_data))
+        paths.append(p)
+    return tmpdir, paths
 
 
-def _ensure_authenticated(client: anthropic.Anthropic) -> None:
-    """자격증명이 전혀 없으면 SDK 가 요청 시점에 TypeError 를 던지므로 미리 친절히 막는다."""
-    if (
-        client.api_key is None
-        and client.auth_token is None
-        and getattr(client, "credentials", None) is None
-    ):
+def _build_prompt(
+    *,
+    system_prompt: str,
+    reference_block: str,
+    req: GenerationRequest,
+    photo_paths: list[Path],
+) -> str:
+    """`claude -p` 에 넘길 단일 프롬프트.
+
+    Claude Code 의 기본 시스템 프롬프트(코딩 에이전트)를 행동으로 덮어쓰기 위해
+    역할/지침/레퍼런스/입력/출력형식을 모두 명시한다.
+    """
+    n = len(photo_paths)
+    parts: list[str] = [
+        "너는 네이버 블로그 글 작성기다. 아래 [작성 지침]과 [내 과거 글]을 그대로 따르고, "
+        "[이번 입력]의 사진과 메모로 글을 써서 [출력] 형식의 JSON 한 덩어리만 출력하라. "
+        "이건 코딩·파일수정 작업이 아니다. 도구는 사진을 보기 위한 Read 만 사용한다.",
+        "",
+        "==== [작성 지침] ====",
+        system_prompt.strip(),
+    ]
+    if reference_block.strip():
+        parts += ["", "==== [내 과거 글 — 톤 모사 대상] ====", reference_block.strip()]
+
+    parts += [
+        "",
+        "==== [이번 입력] ====",
+        f"카테고리: {req.category}",
+        (
+            f"상호명/제품명: {req.place_name.strip()}"
+            if req.place_name.strip()
+            else "상호명/제품명: (메모와 사진에서 추론)"
+        ),
+        "",
+        "[메모]",
+        req.memo.strip() or "(메모 없음 — 사진만 보고 작성)",
+        "",
+        f"[사진 {n}장] — 반드시 각 파일을 Read 도구로 열어 실제로 보고 묘사하라. "
+        "본문의 [PHOTO:N] 마커 번호는 아래 업로드 순서와 정확히 일치해야 한다:",
+    ]
+    for i, p in enumerate(photo_paths, 1):
+        parts.append(f"  - 사진 {i}: {p}")
+
+    parts += [
+        "",
+        "==== [출력] ====",
+        "오직 JSON 객체 하나만 출력하라. 마크다운/코드펜스/설명/사고과정 텍스트 금지. "
+        "곧바로 { 로 시작해 } 로 끝나야 한다. 필드:",
+        '  - "body": 문자열. 인트로 + (가게정보?) + 후기 + 정리 + 한 줄 총평 + '
+        "마지막 줄 해시태그 20개. [PHOTO:N] 마커 포함, 줄바꿈은 \\n.",
+        '  - "titles": 정확히 6개 문자열 배열',
+        '  - "hashtags": 정확히 20개 문자열 배열 (각 항목 # 로 시작)',
+        '  - "oneliners": 정확히 10개 문자열 배열',
+    ]
+    return "\n".join(parts)
+
+
+def _run_claude(prompt: str, *, cwd: Path) -> dict:
+    """`claude -p --output-format json` 을 실행하고 envelope(dict)를 돌려준다."""
+    cmd = [CLAUDE_BIN, "-p", prompt, "--output-format", "json", "--allowedTools", "Read"]
+    if DEFAULT_MODEL:
+        cmd += ["--model", DEFAULT_MODEL]
+
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=CLAUDE_TIMEOUT,
+            cwd=str(cwd),
+        )
+    except FileNotFoundError as e:
         raise GeneratorError(
-            "Claude 인증이 설정되지 않았습니다.\n"
-            "  · Claude 구독으로 쓰려면 터미널에서 `ant auth login` 으로 1회 로그인하세요.\n"
-            "  · API 키를 쓰려면 .env 에 ANTHROPIC_API_KEY 를 설정하세요."
+            f"`{CLAUDE_BIN}` 실행 파일을 찾을 수 없습니다. Claude Code 가 설치돼 있고 "
+            "PATH 에 있는지(또는 DAVE_CLAUDE_BIN 으로 경로 지정) 확인하세요."
+        ) from e
+    except subprocess.TimeoutExpired as e:
+        raise GeneratorError(
+            f"claude 호출이 {CLAUDE_TIMEOUT}초 안에 끝나지 않았습니다 "
+            "(DAVE_CLAUDE_TIMEOUT 으로 조정 가능)."
+        ) from e
+
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip()[-600:]
+        raise GeneratorError(
+            f"claude 실행 실패 (exit {proc.returncode}). "
+            f"Claude Code 로그인 상태를 확인하세요. {tail}"
         )
 
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError as e:
+        raise GeneratorError(
+            f"claude 출력(JSON envelope) 파싱 실패: {e}. 원문 일부: {proc.stdout[:300]!r}"
+        ) from e
 
-def _build_user_content(
-    *,
-    reference_block: str,
-    photos: list[PreparedPhoto],
-    memo: str,
-    category: str,
-    place_name: str,
-) -> list[dict]:
-    """
-    user message 의 content 블록 배열.
 
-    순서:
-        1) reference 블록 (cache_control)
-        2) 각 사진 앞에 라벨 텍스트 + 이미지 블록
-        3) 최종 instruction (메모 + 카테고리 + 상호명 + JSON 출력 명령)
-
-    캐시 관점: 1) 까지는 같은 카테고리 호출에서 동일하므로 cache_control 부착.
-    2) 부터는 호출마다 달라지므로 캐시 끝.
-    """
-    blocks: list[dict] = []
-
-    if reference_block:
-        blocks.append({
-            "type": "text",
-            "text": reference_block,
-            "cache_control": {"type": "ephemeral"},
-        })
-
-    for ph in photos:
-        blocks.append({"type": "text", "text": f"--- 사진 {ph.index} ---"})
-        blocks.append(ph.to_anthropic_content())
-
-    n = len(photos)
-    instruction_parts: list[str] = [
-        f"카테고리: {category}",
-        (
-            f"입력 사진 수: {n} (본문에 [PHOTO:1] ~ [PHOTO:{n}] 마커가 "
-            "각 번호별로 최소 1번씩, 모두 등장해야 한다. 연속 사진 그룹핑은 허용.)"
-        ),
-    ]
-    if place_name.strip():
-        instruction_parts.append(f"상호명/제품명: {place_name.strip()}")
-    else:
-        instruction_parts.append("상호명/제품명: (메모와 사진에서 추론)")
-
-    instruction_parts += [
-        "",
-        "[사용자 메모]",
-        memo.strip() or "(메모 없음 — 사진만 보고 작성)",
-        "",
-        (
-            "위 사진들과 메모를 토대로, system 프롬프트가 정의한 정확한 JSON "
-            "한 덩어리만 출력하라. 필드: body, titles(6), hashtags(20), oneliners(10). "
-            "JSON 외 텍스트/코드펜스 금지. 곧바로 { 로 시작하고 } 로 끝나야 한다."
-        ),
-    ]
-    blocks.append({"type": "text", "text": "\n".join(instruction_parts)})
-    return blocks
+def _extract_json_object(text: str) -> dict:
+    """모델 응답 텍스트에서 JSON 객체 하나를 뽑아 파싱한다 (코드펜스/주변 텍스트 허용)."""
+    s = text.strip()
+    if s.startswith("```"):
+        s = re.sub(r"^```[a-zA-Z]*\n?", "", s)
+        s = re.sub(r"\n?```\s*$", "", s).strip()
+    start = s.find("{")
+    end = s.rfind("}")
+    if start == -1 or end == -1 or end < start:
+        raise GeneratorError(f"응답에서 JSON 객체를 찾지 못했습니다. 원문 일부: {text[:300]!r}")
+    candidate = s[start : end + 1]
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError as e:
+        raise GeneratorError(
+            f"JSON 파싱 실패: {e}. 원문 일부: {candidate[:300]!r}"
+        ) from e
 
 
 def generate(req: GenerationRequest, refs: list[Reference]) -> GenerationResult:
-    """
-    Claude API 호출 → 응답 파싱 → 검증 → GenerationResult.
+    """`claude -p` 호출 → envelope 파싱 → 블로그 JSON 추출 → 검증 → GenerationResult.
 
     실패 시 GeneratorError 발생 (FastAPI 핸들러가 사용자에게 노출).
     """
@@ -210,88 +210,44 @@ def generate(req: GenerationRequest, refs: list[Reference]) -> GenerationResult:
     if not req.memo.strip() and not req.place_name.strip():
         raise GeneratorError("메모 또는 상호명 중 최소 하나는 입력해야 합니다.")
 
-    client = _build_client()
-    _ensure_authenticated(client)
-
-    system_blocks = [{
-        "type": "text",
-        "text": _load_system_prompt(),
-        "cache_control": {"type": "ephemeral"},
-    }]
+    system_prompt = _load_system_prompt()
     reference_block = build_reference_block(refs)
 
-    user_content = _build_user_content(
-        reference_block=reference_block,
-        photos=req.photos,
-        memo=req.memo,
-        category=req.category,
-        place_name=req.place_name,
-    )
-
-    # 긴 출력 + adaptive thinking 이라 스트리밍으로 호출 (비스트리밍은 큰 max_tokens
-    # 에서 SDK HTTP 타임아웃 위험). get_final_message() 로 전체 응답을 받는다.
+    tmpdir, photo_paths = _write_temp_photos(req.photos)
     try:
-        with client.messages.stream(
-            model=DEFAULT_MODEL,
-            max_tokens=MAX_TOKENS,
-            thinking={"type": "adaptive"},
-            system=system_blocks,
-            messages=[{"role": "user", "content": user_content}],
-            output_config={"format": OUTPUT_FORMAT},
-        ) as stream:
-            response = stream.get_final_message()
-    except anthropic.AuthenticationError as e:
-        raise GeneratorError(
-            "Claude 인증 실패 (토큰 만료/무효). `ant auth login` 으로 다시 로그인하거나 "
-            f"ANTHROPIC_API_KEY 를 확인하세요. (원인: {e.message})"
-        ) from e
-    except anthropic.APIStatusError as e:
-        if e.status_code in (401, 403):
-            raise GeneratorError(
-                "Claude 인증/권한 오류. `ant auth login` 로그인 상태 또는 API 키 권한을 "
-                f"확인하세요. ({e.status_code}: {e.message})"
-            ) from e
-        raise GeneratorError(
-            f"Claude API 오류 ({e.status_code}): {e.message}"
-        ) from e
-    except anthropic.APIConnectionError as e:
-        raise GeneratorError(f"Claude API 연결 실패: {e}") from e
-
-    # json.loads 전에 비정상 종료를 명확한 에러로 변환 (잘린 JSON 파싱 실패 방지).
-    if response.stop_reason == "refusal":
-        raise GeneratorError(
-            "Claude가 생성을 거부했습니다 (안전상 이유). 메모나 사진을 조정해 다시 시도하세요."
+        prompt = _build_prompt(
+            system_prompt=system_prompt,
+            reference_block=reference_block,
+            req=req,
+            photo_paths=photo_paths,
         )
-    if response.stop_reason == "max_tokens":
-        raise GeneratorError(
-            "출력이 너무 길어 잘렸습니다 (max_tokens 도달). 사진 수를 줄이거나 다시 시도하세요."
+        envelope = _run_claude(prompt, cwd=tmpdir)
+
+        if envelope.get("is_error") or envelope.get("subtype") != "success":
+            detail = str(envelope.get("result") or envelope.get("subtype") or "")[:300]
+            raise GeneratorError(f"claude 응답 오류: {detail}")
+
+        result_text = envelope.get("result") or ""
+        if not result_text.strip():
+            raise GeneratorError("claude 응답이 비어 있습니다.")
+
+        data = _extract_json_object(result_text)
+        _validate_output(data, expected_photo_count=len(req.photos))
+
+        usage = envelope.get("usage") or {}
+        return GenerationResult(
+            body=data["body"],
+            titles=data["titles"],
+            hashtags=data["hashtags"],
+            oneliners=data["oneliners"],
+            references_used=[r.path.name for r in refs],
+            usage_input_tokens=int(usage.get("input_tokens") or 0),
+            usage_output_tokens=int(usage.get("output_tokens") or 0),
+            usage_cache_read_tokens=int(usage.get("cache_read_input_tokens") or 0),
+            usage_cache_write_tokens=int(usage.get("cache_creation_input_tokens") or 0),
         )
-
-    # adaptive thinking 에선 thinking 블록 → text 블록 순. text 블록만 골라낸다.
-    text_block = next((b for b in response.content if b.type == "text"), None)
-    if text_block is None:
-        raise GeneratorError("응답에 텍스트 블록이 없습니다.")
-
-    try:
-        data = json.loads(text_block.text)
-    except json.JSONDecodeError as e:
-        raise GeneratorError(
-            f"JSON 파싱 실패: {e}. 원문 일부: {text_block.text[:200]!r}"
-        ) from e
-
-    _validate_output(data, expected_photo_count=len(req.photos))
-
-    return GenerationResult(
-        body=data["body"],
-        titles=data["titles"],
-        hashtags=data["hashtags"],
-        oneliners=data["oneliners"],
-        references_used=[r.path.name for r in refs],
-        usage_input_tokens=response.usage.input_tokens,
-        usage_output_tokens=response.usage.output_tokens,
-        usage_cache_read_tokens=getattr(response.usage, "cache_read_input_tokens", 0) or 0,
-        usage_cache_write_tokens=getattr(response.usage, "cache_creation_input_tokens", 0) or 0,
-    )
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
 
 
 _PHOTO_MARKER_RE = re.compile(r"\[PHOTO:(\d+)\]")
