@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Ingest a Naver blog post → references/{category}/{slug}.md
+Ingest a Naver blog post → references/{category}/{YYYYMMDD}_{slug}.md
 
 루트 (Method):
     1. URL을 모바일 도메인(m.blog.naver.com)으로 변환. 데스크탑 페이지는
@@ -25,7 +25,7 @@ Usage:
 Examples:
     python scripts/ingest_naver.py \
         https://blog.naver.com/idave0609/224257703959 \
-        --category 맛집 --slug 다람강동본점
+        --category 맛집 --slug 다람강동본점 --date 2026-04-19
 
 Requirements:
     pip install requests beautifulsoup4 lxml
@@ -375,6 +375,21 @@ def slugify(s: str) -> str:
     return s.strip()
 
 
+def _dated_filename(slug: str, date_str: str) -> str:
+    """파일명 규칙 `YYYYMMDD_슬러그.md` (DESIGN §6.2).
+
+    date 가 비었거나 YYYY-MM-DD 형식이 아니면 날짜 prefix 없이 저장하고 경고한다.
+    """
+    digits = re.sub(r"\D", "", date_str or "")
+    if len(digits) == 8:
+        return f"{digits}_{slug}.md"
+    print(
+        f"[ingest] 경고: --date 가 YYYY-MM-DD 형식이 아니라 날짜 prefix 없이 저장합니다: {slug}.md",
+        file=sys.stderr,
+    )
+    return f"{slug}.md"
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     ap.add_argument("url", help="네이버 블로그 글 URL (데스크탑/모바일 어느 쪽이든)")
@@ -417,7 +432,7 @@ def main():
 
     out_dir = Path(args.out_dir) if args.out_dir else REPO_ROOT / "references" / args.category
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{slug}.md"
+    out_path = out_dir / _dated_filename(slug, args.date)
     out_path.write_text(md, encoding="utf-8")
     print(f"[ingest] wrote {out_path}", file=sys.stderr)
 
