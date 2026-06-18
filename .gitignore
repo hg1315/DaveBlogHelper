@@ -37,3 +37,6 @@ inputs/
 dist/
 build/
 *.egg-info/
+
+# 프로토타입/시안 탐색 흔적 (작업용, 커밋 대상 아님)
+prototypes/

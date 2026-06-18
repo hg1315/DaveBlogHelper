@@ -339,6 +339,8 @@ DaveBlogHelper/
 
 ## 9. 진행 순서 (제안)
 
+📊 시각화: [progression.html](progression.html) — 브라우저로 열면 4-phase 칸반 보드로 표시
+
 1. 남은 Q9~Q15 결정 → grilling 마무리
 2. 기술 스택 셋업 (`pyproject.toml`, FastAPI 스켈레톤, `.env.example`)
 3. 시스템 프롬프트 작성 (`prompts/system.md`) — Dave 지침 + 출력 포맷 + 사진 배치 규칙

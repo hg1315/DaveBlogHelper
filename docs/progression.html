@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DaveBlogHelper — 진행 순서</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Kalam:wght@300;400;700&family=Architects+Daughter&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/roughjs@4.6.6/bundled/rough.min.js"></script>
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; background: #fbf7eb; }
+  body {
+    font-family: 'Kalam', sans-serif; color: #1f1d17; overflow: hidden;
+    background-image:
+      linear-gradient(rgba(150, 130, 90, 0.10) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(150, 130, 90, 0.10) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+  .stage { width: 100vw; height: 100vh; display: grid; place-items: center; }
+  svg { width: min(100%, 1500px); height: 100%; }
+  text { user-select: none; }
+  @media print {
+    body { background-image: none; background: #fff; }
+    .stage { height: auto; }
+  }
+</style>
+</head>
+<body>
+<div class="stage">
+  <svg id="canvas" viewBox="0 0 1500 900" preserveAspectRatio="xMidYMid meet"></svg>
+</div>
+<script>
+const svg = document.getElementById('canvas');
+const rc = rough.svg(svg);
+const SVGNS = 'http://www.w3.org/2000/svg';
+const INK = '#1f1d17';
+const MARKER = '#c1272d';
+
+function addText(x, y, str, opts={}) {
+  const t = document.createElementNS(SVGNS, 'text');
+  t.setAttribute('x', x); t.setAttribute('y', y);
+  t.setAttribute('font-family', opts.font || "'Kalam', sans-serif");
+  t.setAttribute('font-size', opts.size || 16);
+  t.setAttribute('fill', opts.fill || INK);
+  t.setAttribute('text-anchor', opts.anchor || 'start');
+  if (opts.weight) t.setAttribute('font-weight', opts.weight);
+  if (opts.opacity) t.setAttribute('opacity', opts.opacity);
+  t.textContent = str;
+  svg.appendChild(t);
+  return t;
+}
+
+addText(750, 62, 'DaveBlogHelper · 진행 순서', {
+  size: 34, weight: 700, anchor: 'middle', font: "'Architects Daughter', sans-serif"
+});
+svg.appendChild(rc.line(480, 76, 1020, 76, {
+  roughness: 1.8, strokeWidth: 2, stroke: INK,
+}));
+svg.appendChild(rc.line(490, 80, 1010, 80, {
+  roughness: 1.6, strokeWidth: 1, stroke: INK,
+}));
+addText(750, 104, '8 steps · 4 phases — 설계 잠금에서 v1.1까지', {
+  size: 14, anchor: 'middle', opacity: 0.55
+});
+
+const cols = [
+  {
+    id: 1, title: '설계 잠금', sub: '〈design lock〉', current: true,
+    cards: [{ n: 1, title: 'Q9~Q15 결정', sub: 'grilling 마무리', deliver: '잠금된 결정', active: true }],
+  },
+  {
+    id: 2, title: '빌드', sub: '〈build〉',
+    cards: [
+      { n: 2, title: '기술 스택 셋업',  sub: 'FastAPI · pyproject',  deliver: 'app/ skeleton' },
+      { n: 3, title: '시스템 프롬프트', sub: 'Dave 지침 + 포맷',     deliver: 'prompts/system.md' },
+      { n: 4, title: 'API 호출 서비스', sub: 'Vision + caching',     deliver: 'generator.py' },
+    ],
+  },
+  {
+    id: 3, title: '통합 · 검증', sub: '〈integrate〉',
+    cards: [
+      { n: 5, title: '최소 웹 UI',         sub: '입력 → 결과',           deliver: 'routes + Jinja' },
+      { n: 6, title: 'Reference + 실호출', sub: '진짜 글 생성 테스트',   deliver: 'references/맛집/*' },
+    ],
+  },
+  {
+    id: 4, title: '운영 · 확장', sub: '〈iterate & ship〉',
+    cards: [
+      { n: 7, title: '사용·피드백·튜닝', sub: '프롬프트 반복',                deliver: 'v1.0' },
+      { n: 8, title: 'v1.1 확장',         sub: 'Import · 부분재생 · 검색',     deliver: 'v1.1', future: true },
+    ],
+  },
+];
+
+const colW = 320, gapX = 28;
+const totalW = cols.length * colW + (cols.length - 1) * gapX;
+const startX = (1500 - totalW) / 2;
+const colY = 150;
+const colH = 690;
+
+cols.forEach((c, ci) => {
+  const x = startX + ci * (colW + gapX);
+
+  svg.appendChild(rc.line(x, colY + 38, x + colW, colY + 38, {
+    roughness: 1.4, strokeWidth: 2, stroke: INK,
+  }));
+  svg.appendChild(rc.line(x, colY + 42, x + colW, colY + 42, {
+    roughness: 1.4, strokeWidth: 1, stroke: INK,
+  }));
+
+  addText(x + 6, colY + 28, '0' + c.id + '.', {
+    size: 18, weight: 700, font: "'Architects Daughter', sans-serif", opacity: 0.6
+  });
+  addText(x + 48, colY + 28, c.title, {
+    size: 22, weight: 700, font: "'Architects Daughter', sans-serif"
+  });
+  addText(x + colW - 6, colY + 28, c.sub, {
+    size: 13, anchor: 'end', opacity: 0.45
+  });
+
+  if (c.current) {
+    const tag = rc.rectangle(x + colW - 88, colY - 20, 84, 26, {
+      roughness: 1.6, strokeWidth: 1.8, stroke: MARKER,
+      fill: '#fff5f3', fillStyle: 'solid',
+    });
+    svg.appendChild(tag);
+    addText(x + colW - 46, colY - 3, 'NOW', {
+      size: 14, weight: 700, anchor: 'middle', fill: MARKER,
+      font: "'Architects Daughter', sans-serif"
+    });
+  }
+
+  const cardStartY = colY + 70;
+  const cardH = 130;
+  const cardGap = 18;
+  c.cards.forEach((card, idx) => {
+    const cy = cardStartY + idx * (cardH + cardGap);
+    const cx = x + 4;
+    const cw = colW - 8;
+
+    const noteOpts = {
+      roughness: card.future ? 2.2 : 1.5, bowing: 0.8,
+      strokeWidth: 1.5,
+      stroke: card.active ? MARKER : INK,
+      fill: 'none',
+    };
+    if (card.future) noteOpts.strokeLineDash = [6, 5];
+    svg.appendChild(rc.rectangle(cx, cy, cw, cardH, noteOpts));
+
+    const numColor = card.active ? MARKER : INK;
+    addText(cx + 16, cy + 36, '#' + card.n, {
+      size: 24, weight: 700, fill: numColor,
+      font: "'Architects Daughter', sans-serif"
+    });
+    if (card.active) {
+      svg.appendChild(rc.line(cx + 12, cy + 42, cx + 60, cy + 42, {
+        roughness: 1.4, strokeWidth: 1.5, stroke: MARKER,
+      }));
+    }
+
+    addText(cx + 70, cy + 33, card.title, {
+      size: 18, weight: 700, font: "'Architects Daughter', sans-serif",
+      fill: card.active ? MARKER : INK,
+    });
+
+    addText(cx + 16, cy + 72, card.sub, { size: 14, opacity: 0.78 });
+
+    svg.appendChild(rc.line(cx + 16, cy + 88, cx + cw - 16, cy + 88, {
+      roughness: 1, strokeWidth: 0.8, stroke: INK,
+    }));
+
+    addText(cx + 16, cy + 110, '↳', { size: 14, opacity: 0.5 });
+    addText(cx + 30, cy + 110, card.deliver, {
+      size: 14, opacity: 0.7, font: "'Kalam', sans-serif"
+    });
+
+    if (card.future) {
+      addText(cx + cw - 16, cy + 33, '◊ v1.1', {
+        size: 13, weight: 700, anchor: 'end', opacity: 0.7,
+        font: "'Architects Daughter', sans-serif"
+      });
+    }
+  });
+});
+
+for (let i = 0; i < cols.length - 1; i++) {
+  const x1 = startX + i * (colW + gapX) + colW + 4;
+  const x2 = x1 + gapX - 8;
+  const midY = colY + 25;
+  svg.appendChild(rc.line(x1, midY, x2, midY, {
+    roughness: 1.2, strokeWidth: 1.4, stroke: INK,
+  }));
+  svg.appendChild(rc.polygon([
+    [x2 + 2, midY],
+    [x2 - 5, midY - 4],
+    [x2 - 5, midY + 4],
+  ], { roughness: 0.7, stroke: INK, strokeWidth: 1.2, fill: INK, fillStyle: 'solid' }));
+}
+
+addText(60, 870, '※ 빨간 마커 = 현재 진행 · 점선 카드 = 후행 단계 (v1.1)', {
+  size: 13, opacity: 0.55
+});
+addText(1440, 870, '— 2026 / 06 / 18 —', {
+  size: 13, anchor: 'end', opacity: 0.55, font: "'Architects Daughter', sans-serif"
+});
+</script>
+</body>
+</html>
