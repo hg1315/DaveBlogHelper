@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block title %}결과 — {{ place_name or '제목 미지정' }}{% endblock %}
+{% block content %}
+
+<div class="mb-4 flex items-center justify-between gap-2 flex-wrap">
+  <a href="/" class="text-sm text-stone-600 hover:underline">← 새 글 작성</a>
+  <span class="text-xs text-stone-500">
+    저장: <code class="bg-stone-200 px-1.5 py-0.5 rounded">{{ saved_relative }}</code>
+  </span>
+</div>
+
+<!-- 사진 매핑 가이드 -->
+<section class="mb-6 rounded-lg border border-amber-300 bg-amber-50 p-4">
+  <h2 class="text-sm font-semibold text-amber-900 mb-2">📷 사진 매핑 가이드</h2>
+  <p class="text-xs text-amber-800 mb-3">네이버 에디터에서 본문의 <code class="bg-amber-100 px-1 rounded">[PHOTO:N]</code> 마커 자리에 아래 N번 사진을 끌어다 놓으세요.</p>
+  <div class="grid grid-cols-3 sm:grid-cols-5 gap-2">
+    {% for ph in photos %}
+    <figure class="text-center">
+      <img src="data:{{ ph.media_type }};base64,{{ ph.base64_data }}"
+           class="w-full aspect-square object-cover rounded-md border border-amber-200"
+           alt="사진 {{ ph.index }}">
+      <figcaption class="text-xs font-semibold text-amber-900 mt-1">[PHOTO:{{ ph.index }}]</figcaption>
+    </figure>
+    {% endfor %}
+  </div>
+</section>
+
+<!-- 본문 -->
+<section class="mb-6 rounded-lg border border-stone-300 bg-white p-4">
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-base font-semibold">본문</h2>
+    <button type="button" data-copy-id="body-pre"
+            class="text-xs px-3 py-1.5 rounded-md bg-stone-900 text-white hover:bg-stone-700">
+      📋 본문 전체 복사
+    </button>
+  </div>
+  <div id="body-pre" data-raw="{{ result.body }}"
+       class="body-pre text-sm text-stone-800 bg-stone-50 p-4 rounded-md border border-stone-200 max-h-[60vh] overflow-y-auto">{{ rendered_body|safe if rendered_body else result.body }}</div>
+</section>
+
+<!-- 제목 6 -->
+<section class="mb-6 rounded-lg border border-stone-300 bg-white p-4">
+  <h2 class="text-base font-semibold mb-3">제목 후보 (6개)</h2>
+  <ul class="space-y-2">
+    {% for t in result.titles %}
+    <li class="flex items-start gap-2 text-sm">
+      <span class="text-stone-400 w-5 shrink-0">{{ loop.index }}.</span>
+      <span class="flex-1 leading-relaxed">{{ t }}</span>
+      <button type="button" data-copy-text="{{ t }}"
+              class="text-xs px-2 py-1 rounded bg-stone-200 hover:bg-stone-300 shrink-0">복사</button>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<!-- 해시태그 -->
+<section class="mb-6 rounded-lg border border-stone-300 bg-white p-4">
+  <div class="flex items-center justify-between mb-3">
+    <h2 class="text-base font-semibold">해시태그 (20개)</h2>
+    <button type="button" data-copy-id="hashtag-line"
+            class="text-xs px-3 py-1.5 rounded-md bg-stone-900 text-white hover:bg-stone-700">
+      📋 한 줄로 복사
+    </button>
+  </div>
+  <p id="hashtag-line" class="text-sm text-stone-700 bg-stone-50 p-3 rounded-md border border-stone-200 break-words">{{ hashtag_line }}</p>
+</section>
+
+<!-- 한 줄 총평 10 -->
+<section class="mb-6 rounded-lg border border-stone-300 bg-white p-4">
+  <h2 class="text-base font-semibold mb-3">한 줄 총평 후보 (10개)</h2>
+  <ul class="space-y-2">
+    {% for o in result.oneliners %}
+    <li class="flex items-start gap-2 text-sm">
+      <span class="text-stone-400 w-5 shrink-0">{{ loop.index }}.</span>
+      <span class="flex-1 leading-relaxed">{{ o }}</span>
+      <button type="button" data-copy-text="{{ o }}"
+              class="text-xs px-2 py-1 rounded bg-stone-200 hover:bg-stone-300 shrink-0">복사</button>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<!-- usage / refs -->
+<details class="text-xs text-stone-500 mb-4">
+  <summary class="cursor-pointer hover:text-stone-700">디버그 정보 (토큰 사용량 · 사용된 reference)</summary>
+  <div class="mt-2 p-3 bg-stone-100 rounded-md font-mono space-y-1">
+    <div>input: {{ result.usage_input_tokens }} tok</div>
+    <div>cache_read: {{ result.usage_cache_read_tokens }} tok (캐시 적중 = ~0.1배 비용)</div>
+    <div>cache_write: {{ result.usage_cache_write_tokens }} tok (캐시 쓰기 = ~1.25배 비용)</div>
+    <div>output: {{ result.usage_output_tokens }} tok</div>
+    <div>references_used: {{ result.references_used|join(', ') or '(없음)' }}</div>
+  </div>
+</details>
+
+{% endblock %}

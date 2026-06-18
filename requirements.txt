@@ -1,6 +1,22 @@
+# 웹앱 (FastAPI + 템플릿 + 업로드)
+fastapi>=0.115
+uvicorn[standard]>=0.32
+jinja2>=3.1
+python-multipart>=0.0.12
+
+# Claude API + 환경변수
+# anthropic 0.71+ : output_config.format, adaptive thinking, cache_control 전부 지원
+anthropic>=0.71
+python-dotenv>=1.0
+
+# 이미지 전처리 (HEIC 변환 + 리사이즈 + EXIF orientation)
+pillow>=11.0
+pillow-heif>=0.18
+
+# Reference frontmatter 파싱
+pyyaml>=6.0
+
 # Reference ingest (scripts/ingest_naver.py)
 requests>=2.31
 beautifulsoup4>=4.12
 lxml>=5.0
-
-# 추가 의존성은 웹앱 구현 시 (FastAPI, anthropic 등) 별도 추가 예정

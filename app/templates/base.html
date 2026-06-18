@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}DaveBlogHelper{% endblock %}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif; }
+    .body-pre { white-space: pre-wrap; word-break: break-word; line-height: 1.6; }
+    .marker { background: #fef3c7; color: #92400e; padding: 1px 6px; border-radius: 4px; font-weight: 600; font-size: 0.85em; }
+  </style>
+</head>
+<body class="bg-stone-50 text-stone-900 min-h-screen">
+  <header class="bg-stone-900 text-stone-100">
+    <div class="max-w-3xl mx-auto px-4 py-3 flex items-center justify-between">
+      <a href="/" class="font-semibold tracking-tight">🍷 DaveBlogHelper</a>
+      <span class="text-xs opacity-60">사진 + 메모 → 네이버 블로그 글</span>
+    </div>
+  </header>
+  <main class="max-w-3xl mx-auto px-4 py-6">
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="max-w-3xl mx-auto px-4 py-8 text-xs text-stone-500">
+    네이버 에디터에 붙여넣고 <code class="bg-stone-200 px-1 rounded">[PHOTO:N]</code> 마커 자리에 해당 번호 사진을 첨부하세요.
+  </footer>
+  <script>
+    function copyText(text, btn) {
+      navigator.clipboard.writeText(text).then(() => {
+        if (!btn) return;
+        const original = btn.textContent;
+        btn.textContent = '✓ 복사됨';
+        btn.classList.add('bg-emerald-600');
+        setTimeout(() => {
+          btn.textContent = original;
+          btn.classList.remove('bg-emerald-600');
+        }, 1200);
+      });
+    }
+    document.addEventListener('click', (e) => {
+      const target = e.target.closest('[data-copy-id]');
+      if (target) {
+        const el = document.getElementById(target.dataset.copyId);
+        if (el) copyText(el.dataset.raw ?? el.textContent, target);
+        return;
+      }
+      const direct = e.target.closest('[data-copy-text]');
+      if (direct) copyText(direct.dataset.copyText, direct);
+    });
+  </script>
+</body>
+</html>

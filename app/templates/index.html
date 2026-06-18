@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% block content %}
+
+{% if error %}
+<div class="mb-4 rounded-lg border border-red-300 bg-red-50 p-4 text-sm text-red-800">
+  <strong>생성 실패:</strong> {{ error }}
+</div>
+{% endif %}
+
+<form action="/generate" method="post" enctype="multipart/form-data" class="space-y-5">
+
+  <fieldset class="rounded-lg border border-stone-300 bg-white p-4">
+    <legend class="px-2 text-sm font-semibold text-stone-700">카테고리</legend>
+    <div class="flex gap-4 mt-2">
+      {% for c in categories %}
+      <label class="flex items-center gap-2 cursor-pointer">
+        <input type="radio" name="category" value="{{ c }}"
+               {% if form_category == c or (not form_category and loop.first) %}checked{% endif %}
+               class="accent-stone-900">
+        <span>{{ c }}</span>
+      </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+
+  <div>
+    <label class="block">
+      <span class="text-sm font-semibold text-stone-700">사진 <span class="text-stone-400 font-normal">(최대 10장, JPEG/PNG/WebP/HEIC)</span></span>
+      <input type="file" name="photos" multiple accept="image/*,.heic,.heif" required
+             class="mt-2 block w-full text-sm text-stone-700
+                    file:mr-3 file:px-4 file:py-2 file:rounded-md
+                    file:border-0 file:bg-stone-900 file:text-white file:cursor-pointer
+                    file:hover:bg-stone-700">
+    </label>
+    <p class="mt-1 text-xs text-stone-500">업로드 순서가 본문에 등장하는 사진 순서입니다.</p>
+  </div>
+
+  <div>
+    <label class="block">
+      <span class="text-sm font-semibold text-stone-700">상호명 / 제품명 <span class="text-stone-400 font-normal">(선택)</span></span>
+      <input type="text" name="place_name" value="{{ form_place_name or '' }}"
+             placeholder="비워두면 메모와 사진에서 추론"
+             class="mt-2 block w-full rounded-md border-stone-300 shadow-sm
+                    bg-white px-3 py-2 text-sm border focus:border-stone-600 focus:ring-0">
+    </label>
+  </div>
+
+  <div>
+    <label class="block">
+      <span class="text-sm font-semibold text-stone-700">메모 <span class="text-stone-400 font-normal">(느낌·판단 — 좋았던 점, 아쉬운 점, 다시 갈지)</span></span>
+      <textarea name="memo" rows="7" required
+                placeholder="예: 강동에서 김치가 미친맛집이라고 해서 갔는데 진짜 김치가 압도. 고기도 괜찮았고 웨이팅 30분. 다음에는 평일 저녁에 가고 싶다."
+                class="mt-2 block w-full rounded-md border-stone-300 shadow-sm bg-white
+                       px-3 py-2 text-sm border focus:border-stone-600 focus:ring-0
+                       leading-relaxed">{{ form_memo or '' }}</textarea>
+    </label>
+    <p class="mt-1 text-xs text-stone-500">사진 묘사는 안 하셔도 됩니다 — Vision 이 사진을 직접 보고 쓸 거예요.</p>
+  </div>
+
+  <button type="submit"
+          class="w-full rounded-md bg-stone-900 px-4 py-3 text-white font-semibold
+                 hover:bg-stone-700 transition active:scale-[.99]">
+    생성 (약 30~90초)
+  </button>
+</form>
+
+{% endblock %}

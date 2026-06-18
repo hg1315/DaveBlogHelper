@@ -62,6 +62,16 @@
 | Q6 | 호출 단위 = 풀패키지 한 번에 (본문 + 제목 6 + 해시태그 20 + 총평 10)            |
 | Q7 | 출력 포맷 = Plain text + `[PHOTO:N]` 마커, **photo-first** 패턴                 |
 | Q8 | 사진 위치 = 후기 본문 안에서만, 연속 사진 그룹핑 허용, 모든 사진 100% 사용 강제 |
+| Q9 | Reference = 카테고리 폴더 자동 로드, frontmatter `date` 최신순 상위 3편          |
+| Q10 | 모델 = `claude-sonnet-4-6` (Vision 품질 + 비용 균형)                            |
+| Q11 | 이미지 = 긴 변 1568px, 최대 10장, JPEG/PNG/WebP/HEIC (HEIC→JPEG 변환), EXIF orientation 정규화 |
+| Q12 | 출력 저장 = `output/[YYYY-MM-DD]_[장소\|제품].md`                                |
+| Q13 | 스택 = Python 3.12+, FastAPI, Jinja2, Vanilla JS, Tailwind CDN                  |
+| Q14 | API 키 = `.env` (ANTHROPIC_API_KEY), python-dotenv                              |
+| Q15 | 에러 = 명확한 사용자 메시지 + SDK `max_retries=1`                                |
+| Q16 | 동시 호출 = MVP 1개 (큐 없음)                                                    |
+| Q17 | 캐싱 = 시스템 + reference 묶음에 `cache_control={"type":"ephemeral"}`            |
+| Q18 | 재생성 = 풀패키지 통째로 (부분 재생성은 v1.1)                                    |
 
 ---
 
@@ -320,32 +330,15 @@ DaveBlogHelper/
 
 ---
 
-## 8. 남은 결정 (Open Questions)
-
-| #   | 주제                  | 추천안                                                                |
-| --- | --------------------- | --------------------------------------------------------------------- |
-| Q9  | Reference 선택 로직   | 카테고리별 고정 3편 (`references/{category}/*.md`)                    |
-| Q10 | 모델                  | Sonnet 4.6 (Vision 품질 + 비용 균형). Opus 4.7도 검토 가치.           |
-| Q11 | 이미지 전처리/제한    | 긴 변 1568px 리사이즈, 최대 10장, EXIF에서 촬영일 정도만 추출         |
-| Q12 | 생성 결과 저장        | **locked** — `output/[YYYY-MM-DD]_[장소\|제품].md` 형식, 내용 구조 TBD |
-| Q13 | 기술 스택 디테일      | Python 3.12+, FastAPI, 최소 HTML(Jinja) + Vanilla JS, Tailwind 한 줄  |
-| Q14 | API 키 관리           | `.env` (ANTHROPIC_API_KEY), python-dotenv                             |
-| Q15 | 에러 처리             | Claude API 실패 시 사용자에게 명확한 에러, retry 1회                  |
-| Q16 | 동시 호출             | MVP: 동시 1개로 충분. 큐 없음.                                        |
-| Q17 | Prompt caching        | 시스템 프롬프트 + reference 3편을 `cache_control`로 캐시 — 비용 ↓↓    |
-| Q18 | 재생성 UX             | 풀패키지 통째로 재생성. 부분 재생성은 v1.1.                           |
-
----
-
-## 9. 진행 순서 (제안)
+## 8. 진행 순서
 
 📊 시각화: [progression.html](progression.html) — 브라우저로 열면 4-phase 칸반 보드로 표시
 
-1. 남은 Q9~Q15 결정 → grilling 마무리
-2. 기술 스택 셋업 (`pyproject.toml`, FastAPI 스켈레톤, `.env.example`)
-3. 시스템 프롬프트 작성 (`prompts/system.md`) — Dave 지침 + 출력 포맷 + 사진 배치 규칙
-4. Claude API 호출 서비스 구현 (`app/services/generator.py`) — Vision + prompt caching
-5. 최소 웹 UI — 입력 폼 → 결과 화면
-6. Reference 1~3편 등록해서 실제 호출 테스트
-7. 사용 → 피드백 → 프롬프트 튜닝
-8. (v1.1) Reference Import 페이지, 부분 재생성, 이력 검색
+- ✅ ~~설계 결정 (Q1~Q18)~~ — §3 표
+- 기술 스택 셋업 (`pyproject.toml`, FastAPI 스켈레톤, `.env.example`)
+- 시스템 프롬프트 작성 (`prompts/system.md`) — Dave 지침 + 출력 포맷 + 사진 배치 규칙
+- Claude API 호출 서비스 구현 (`app/services/generator.py`) — Vision + prompt caching
+- 최소 웹 UI — 입력 폼 → 결과 화면
+- Reference 1~3편 등록해서 실제 호출 테스트
+- 사용 → 피드백 → 프롬프트 튜닝
+- (v1.1) Reference Import 페이지, 부분 재생성, 이력 검색
