@@ -6,10 +6,27 @@
 
 ## 상태
 
-설계 단계. 아직 구현 코드 없음.
+**동작.** FastAPI 웹앱으로 사진+메모 → Dave 스타일 초안(본문 + 제목 6 + 해시태그 20 + 총평 10)
+생성까지 end-to-end 구현됨. 생성 백엔드는 Claude 구독(`claude -p` 헤드리스).
 
 - 설계 문서: [docs/DESIGN.md](docs/DESIGN.md)
 - Dave 스타일 사양: [docs/dave-style.md](docs/dave-style.md)
+
+## 실행
+
+```bash
+bash scripts/run.sh          # http://localhost:8000 (폰: 같은 WiFi LAN IP, 스크립트가 출력)
+```
+
+전제: `pip install -r requirements.txt` + `claude` CLI 설치·로그인(Claude Pro/Max 구독).
+모델은 기본값 사용, 바꾸려면 `.env` 의 `DAVE_MODEL=sonnet|opus`.
+
+**워크플로:** 브라우저 폼에서 ① 카테고리(맛집/여행/제품) ② 막 쓴 메모 ③ 사진 N장 업로드
+→ 결과 화면에서 본문/제목/해시태그/총평을 복사 → 네이버 에디터에 붙여넣고 `[PHOTO:N]` 자리에
+해당 번호 사진을 끌어다 놓는다. 결과는 `output/{날짜}_{장소}.md` 로도 저장됨.
+
+> 톤 모사는 `references/{카테고리}/` 의 최신 3편을 매 호출에 동봉해서 한다.
+> 카테고리별 reference 가 많을수록 문체가 더 정확해진다 (현재 맛집 4편 / 여행·제품 0편).
 
 ## 핵심 아이디어
 
