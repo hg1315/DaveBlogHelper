@@ -23,7 +23,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .image import PreparedPhoto
@@ -50,6 +50,8 @@ class GenerationRequest:
     memo: str                   # 사용자 메모 (감정/판단)
     photos: list[PreparedPhoto] # 업로드 순서 그대로
     place_name: str = ""        # 선택 — 비우면 AI 가 메모/사진에서 추론
+    main_keyword: str = ""      # 선택 — 비우면 AI 가 §5.1 로 자동 도출
+    sub_keywords: list[str] = field(default_factory=list)  # 선택 — 서브 키워드
 
 
 @dataclass
@@ -64,6 +66,9 @@ class GenerationResult:
     usage_output_tokens: int
     usage_cache_read_tokens: int
     usage_cache_write_tokens: int
+    # 사용된 키워드 (사용자 지정 시 그대로, 미지정이면 빈 값 → AI 자동 도출).
+    main_keyword: str = ""
+    sub_keywords: list[str] = field(default_factory=list)
 
 
 def _load_system_prompt() -> str:
@@ -126,6 +131,19 @@ def _build_prompt(
     ]
     for i, p in enumerate(photo_paths, 1):
         parts.append(f"  - 사진 {i}: {p}")
+
+    if req.main_keyword.strip():
+        subs = ", ".join(s.strip() for s in req.sub_keywords if s.strip()) or "(없음)"
+        parts += [
+            "",
+            "==== [키워드 지정 — 자동 도출하지 말고 이걸 그대로 사용] ====",
+            f"주요 키워드: {req.main_keyword.strip()}",
+            f"서브 키워드: {subs}",
+            "규칙(작성 지침 §5.2): 주요 키워드는 본문에 최소 5회 자연스럽게 넣어라 "
+            "(제목 6개 중 다수 + 인트로 1회 + 후기 본문 중심 + 정리 1회). "
+            "서브 키워드는 각각 2~3회. 해시태그 20개에도 이 키워드들을 반영하라. "
+            "억지 반복은 피하되 밀도는 반드시 지켜라.",
+        ]
 
     parts += [
         "",
@@ -245,6 +263,8 @@ def generate(req: GenerationRequest, refs: list[Reference]) -> GenerationResult:
             usage_output_tokens=int(usage.get("output_tokens") or 0),
             usage_cache_read_tokens=int(usage.get("cache_read_input_tokens") or 0),
             usage_cache_write_tokens=int(usage.get("cache_creation_input_tokens") or 0),
+            main_keyword=req.main_keyword.strip(),
+            sub_keywords=[s.strip() for s in req.sub_keywords if s.strip()],
         )
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)

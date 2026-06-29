@@ -56,21 +56,29 @@ async def generate_handler(
     category: str = Form(...),
     memo: str = Form(""),
     place_name: str = Form(""),
+    main_keyword: str = Form(""),
+    sub_keywords: str = Form(""),
     photos: list[UploadFile] = File(...),
 ) -> HTMLResponse:
+    # 서브 키워드는 쉼표 구분 문자열 → 리스트
+    sub_list = [s.strip() for s in sub_keywords.split(",") if s.strip()]
+
+    def err(msg: str) -> HTMLResponse:
+        return _render_error(
+            request, msg, category, memo, place_name, main_keyword, sub_keywords,
+        )
+
     raw_blobs = [await p.read() for p in photos if p.filename]
     if not raw_blobs:
-        return _render_error(request, "사진을 최소 1장 업로드하세요.", category, memo, place_name)
+        return err("사진을 최소 1장 업로드하세요.")
 
     if category not in CATEGORIES:
-        return _render_error(request, "카테고리를 선택하세요.", category, memo, place_name)
+        return err("카테고리를 선택하세요.")
 
     try:
         prepared = prepare_photos(raw_blobs)
     except Exception as e:
-        return _render_error(
-            request, f"사진 전처리 실패: {e}", category, memo, place_name,
-        )
+        return err(f"사진 전처리 실패: {e}")
 
     refs = load_references(category)
 
@@ -80,12 +88,14 @@ async def generate_handler(
                 category=category,
                 memo=memo,
                 place_name=place_name,
+                main_keyword=main_keyword,
+                sub_keywords=sub_list,
                 photos=prepared,
             ),
             refs=refs,
         )
     except GeneratorError as e:
-        return _render_error(request, str(e), category, memo, place_name)
+        return err(str(e))
 
     saved_path = _save_output(result, place_name or "untitled", category)
 
@@ -111,6 +121,8 @@ def _render_error(
     category: str,
     memo: str,
     place_name: str,
+    main_keyword: str = "",
+    sub_keywords: str = "",
 ) -> HTMLResponse:
     return templates.TemplateResponse(
         request,
@@ -121,6 +133,8 @@ def _render_error(
             "form_category": category,
             "form_memo": memo,
             "form_place_name": place_name,
+            "form_main_keyword": main_keyword,
+            "form_sub_keywords": sub_keywords,
         },
         status_code=400,
     )
@@ -156,6 +170,9 @@ def _format_output_md(result: GenerationResult, *, category: str, place: str) ->
     lines.append(f"category: {category}")
     lines.append(f"place: {place or '(미지정)'}")
     lines.append(f"date: {date.today().isoformat()}")
+    if result.main_keyword:
+        lines.append(f"main_keyword: {result.main_keyword}")
+        lines.append(f"sub_keywords: [{', '.join(result.sub_keywords)}]")
     lines.append(f"references_used: [{', '.join(result.references_used) or '(없음)'}]")
     lines.append(
         f"usage: input={result.usage_input_tokens}, "

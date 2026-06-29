@@ -45,6 +45,24 @@
     </label>
   </div>
 
+  <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+    <label class="block">
+      <span class="text-sm font-semibold text-stone-700">주요 키워드 <span class="text-stone-400 font-normal">(선택)</span></span>
+      <input type="text" name="main_keyword" value="{{ form_main_keyword or '' }}"
+             placeholder="예: 동편마을 맛집"
+             class="mt-2 block w-full rounded-md border-stone-300 shadow-sm
+                    bg-white px-3 py-2 text-sm border focus:border-stone-600 focus:ring-0">
+    </label>
+    <label class="block">
+      <span class="text-sm font-semibold text-stone-700">서브 키워드 <span class="text-stone-400 font-normal">(선택, 쉼표 구분)</span></span>
+      <input type="text" name="sub_keywords" value="{{ form_sub_keywords or '' }}"
+             placeholder="예: 동편마을 우동, 평촌 우동"
+             class="mt-2 block w-full rounded-md border-stone-300 shadow-sm
+                    bg-white px-3 py-2 text-sm border focus:border-stone-600 focus:ring-0">
+    </label>
+  </div>
+  <p class="-mt-2 text-xs text-stone-500">비워두면 AI 가 사진·메모에서 키워드를 자동으로 잡습니다. 입력하면 그 키워드로 SEO 밀도를 맞춰 씁니다.</p>
+
   <div>
     <label class="block">
       <span class="text-sm font-semibold text-stone-700">메모 <span class="text-stone-400 font-normal">(느낌·판단 — 좋았던 점, 아쉬운 점, 다시 갈지)</span></span>
