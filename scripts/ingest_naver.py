@@ -6,7 +6,9 @@ Ingest a Naver blog post → references/{category}/{YYYYMMDD}_{slug}.md
     1. URL을 모바일 도메인(m.blog.naver.com)으로 변환. 데스크탑 페이지는
        본문이 iframe + JS로 로드되어 정적 HTML에 본문이 없지만,
        모바일 페이지는 정적 HTML에 본문 component가 모두 들어있음.
-    2. requests + 모바일 UA 헤더로 GET. 인증/쿠키 불필요.
+    2. fetch: insane-search 엔진(curl_cffi TLS 위장 + Playwright 폴백)을 1순위로
+       시도해 차단을 우회하고, 미설치/실패 시 requests + 모바일 UA 로 폴백.
+       인증/쿠키 불필요.
     3. BeautifulSoup으로 div.se-main-container 안의 Smart Editor component
        (se-text / se-quotation / se-image / se-imageGroup / se-imageStrip /
        se-horizontalLine / se-placesMap / se-sticker / se-video 등) 을 순차 추출.
@@ -70,13 +72,57 @@ def to_mobile_url(url: str) -> str:
 
 
 # ---------- Fetch -----------------------------------------------------------
+#
+# 1순위는 insane-search 엔진(curl_cffi TLS 위장 + Playwright 폴백)으로 WAF/봇 차단을
+# 우회한다. 엔진이 설치돼 있지 않거나(플러그인 미설치) 빈/실패 응답이면 기존 requests
+# 경로로 자동 폴백한다 — 모바일 네이버는 보통 정적 HTML이라 requests 만으로도 동작한다.
 
 
-def fetch_html(url: str) -> str:
+def _find_insane_search_dir() -> Path | None:
+    """플러그인 캐시에서 insane-search 엔진의 import 경로를 동적으로 찾는다.
+
+    버전 디렉터리(0.9.0 등)를 하드코딩하지 않기 위해 glob 으로 탐색하고,
+    여러 버전이 있으면 최신(정렬상 마지막)을 고른다. `engine` 패키지의 부모
+    디렉터리(= skills/insane-search)를 반환해 sys.path 에 넣을 수 있게 한다.
+    """
+    home = Path.home()
+    roots = [home / ".claude/plugins/cache", home / ".claude/plugins"]
+    engines: list[Path] = []
+    for root in roots:
+        if root.is_dir():
+            engines += root.glob("*/insane-search/*/skills/insane-search/engine")
+    skill_dirs = sorted({e.parent for e in engines if e.is_dir()})
+    return skill_dirs[-1] if skill_dirs else None
+
+
+def _fetch_via_insane_search(url: str) -> str | None:
+    skill_dir = _find_insane_search_dir()
+    if skill_dir is None:
+        return None
+    if str(skill_dir) not in sys.path:
+        sys.path.insert(0, str(skill_dir))
+    try:
+        from engine import fetch as _engine_fetch  # type: ignore
+        res = _engine_fetch(url)
+    except Exception as e:  # 엔진 미동작 시 폴백 (의존성 누락 등)
+        print(f"[ingest] insane-search 엔진 사용 불가 → requests 폴백 ({e})", file=sys.stderr)
+        return None
+    if getattr(res, "ok", False) and getattr(res, "content", ""):
+        print(f"[ingest] fetch 경로: insane-search ({res.verdict})", file=sys.stderr)
+        return res.content
+    return None
+
+
+def _fetch_via_requests(url: str) -> str:
     r = requests.get(url, headers={"User-Agent": MOBILE_UA}, timeout=20)
     r.raise_for_status()
     r.encoding = "utf-8"
+    print("[ingest] fetch 경로: requests", file=sys.stderr)
     return r.text
+
+
+def fetch_html(url: str) -> str:
+    return _fetch_via_insane_search(url) or _fetch_via_requests(url)
 
 
 # ---------- Component extraction --------------------------------------------
